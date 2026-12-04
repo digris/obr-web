@@ -1,1 +1,1 @@
-from .schedule import ScheduleView  # NOQA
+from .schedule import ScheduleV2View, ScheduleView  # NOQA

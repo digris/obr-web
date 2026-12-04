@@ -230,7 +230,15 @@ class PlaylistMedia(
     @property
     def effective_duration(self):
         # calculate effective duration, taking into account cues + fade-out
+        # NOTE: slot length as used by the (liquidsoap based) playout v1.
+        #       subtracts the item's own `fade_cross` - see `play_duration`.
         diff_s = (self.cue_in + self.cue_out + self.fade_cross) / 1000.0
+        return max(self.media.duration - timedelta(seconds=diff_s), timedelta(0))
+
+    @property
+    def play_duration(self):
+        # length of the played media range: [cue_in, duration - cue_out)
+        diff_s = (self.cue_in + self.cue_out) / 1000.0
         return max(self.media.duration - timedelta(seconds=diff_s), timedelta(0))
 
 

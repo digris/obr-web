@@ -154,3 +154,126 @@ class ScheduleView(
             },
         )
         return Response(serializer.data)
+
+
+class ScheduleV2View(
+    APIView,
+):
+    """
+    Schedule for the new playout engine.
+
+    Times are final: overlaps (`fade_cross`) are already applied, so an item plays
+    the media range `[cue_in, cue_in + duration)` starting at `time_start`, with
+    `fade_in` from the start and `fade_out` ending at `time_end`.
+    All durations are integer milliseconds.
+    """
+
+    class OutputSerializer(serializers.Serializer):
+        time_from = serializers.DateTimeField()
+        time_until = serializers.DateTimeField()
+        items = inline_serializer(
+            many=True,
+            fields={
+                "key": serializers.CharField(),
+                "time_start": serializers.DateTimeField(),
+                "time_end": serializers.DateTimeField(),
+                "cue_in": serializers.IntegerField(),
+                "duration": DurationInMillisecondsSerializer(),
+                "fade_in": serializers.IntegerField(),
+                "fade_out": serializers.IntegerField(),
+                "media": inline_serializer(
+                    read_only=True,
+                    fields={
+                        "uid": serializers.CharField(),
+                        "name": serializers.CharField(),
+                    },
+                ),
+                "master": inline_serializer(
+                    source="media.master",
+                    read_only=True,
+                    fields={
+                        "uid": serializers.CharField(),
+                        "url": serializers.URLField(source="download_url"),
+                        "path": serializers.CharField(),
+                        "size": serializers.IntegerField(),
+                        "md5_hash": serializers.CharField(),
+                    },
+                ),
+                "emission": inline_serializer(
+                    read_only=True,
+                    fields={
+                        "uid": serializers.CharField(),
+                        "time_start": serializers.DateTimeField(),
+                        "time_end": serializers.DateTimeField(),
+                    },
+                ),
+                "playlist": inline_serializer(
+                    source="emission.playlist",
+                    read_only=True,
+                    fields={
+                        "uid": serializers.CharField(),
+                        "name": serializers.CharField(),
+                    },
+                ),
+            },
+        )
+
+        class Meta:
+            ref_name = "PlayoutScheduleV2Serializer"
+
+    @extend_schema(
+        parameters=TIME_RANGE_PARAMETERS,
+        responses={
+            200: OutputSerializer(
+                many=False,
+                read_only=True,
+            ),
+        },
+    )
+    def get(self, request):
+        time_now = timezone.now().replace(microsecond=0)
+
+        time_from, time_until = get_time_range(
+            request,
+            now=time_now,
+            seconds_back=SCHEDULE_SECONDS_BACK,
+            seconds_ahead=SCHEDULE_SECONDS_AHEAD,
+        )
+
+        qs = (
+            Emission.objects.select_related(
+                "playlist",
+            )
+            .filter(
+                time_end__gte=time_from,
+                time_start__lte=time_until,
+            )
+            .order_by("time_start")
+        )
+
+        all_items = itertools.chain.from_iterable(
+            e.get_media_set(include_all=True, for_playout=True, with_overlaps=True)
+            for e in qs
+        )
+
+        items_in_range = sorted(
+            (
+                m
+                for m in all_items
+                if (m["time_end"] >= time_from and m["time_start"] <= time_until)
+            ),
+            key=lambda i: i["time_start"],
+        )
+
+        serializer = self.OutputSerializer(
+            {
+                "time_from": time_from,
+                "time_until": time_until,
+                "items": items_in_range,
+            },
+            read_only=True,
+            context={
+                "request": request,
+            },
+        )
+        return Response(serializer.data)

@@ -92,7 +92,7 @@ class Emission(TimestampedModelMixin, CTUIDModelMixin, models.Model):
     def series(self):
         return self.playlist.series if self.playlist else None
 
-    def get_media_set(self, include_all=False, for_playout=False):
+    def get_media_set(self, include_all=False, for_playout=False, with_overlaps=False):
         if not self.playlist:
             return []
 
@@ -129,9 +129,29 @@ class Emission(TimestampedModelMixin, CTUIDModelMixin, models.Model):
                 media__duration__gt=timedelta(seconds=MEDIA_MIN_DURATION),
             )
 
+        prev_duration = None
+
         for playlist_media in qs:
-            time_start = time_base + time_offset
-            time_end = time_start + playlist_media.effective_duration
+            if with_overlaps:
+                # items are chained on their full play range. `fade_cross` is set on
+                # the incoming item: it starts `fade_cross` before the previous one ends.
+                # the first item has nothing to cross into, so its `fade_cross` is ignored.
+                duration = playlist_media.play_duration
+                overlap = timedelta(0)
+                if prev_duration is not None:
+                    overlap = min(
+                        timedelta(milliseconds=playlist_media.fade_cross),
+                        prev_duration,
+                        duration,
+                    )
+                time_start = time_base + time_offset - overlap
+                time_end = time_start + duration
+                time_offset = time_end - time_base
+                prev_duration = duration
+            else:
+                time_start = time_base + time_offset
+                time_end = time_start + playlist_media.effective_duration
+                time_offset += playlist_media.effective_duration
 
             media_set.append(
                 {
@@ -150,8 +170,6 @@ class Emission(TimestampedModelMixin, CTUIDModelMixin, models.Model):
                     "emission": self,
                 },
             )
-
-            time_offset += playlist_media.effective_duration
 
         return media_set
 
