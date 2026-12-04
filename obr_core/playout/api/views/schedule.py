@@ -165,7 +165,9 @@ class ScheduleV2View(
     Times are final: overlaps (`fade_cross`) are already applied, so an item plays
     the media range `[cue_in, cue_in + duration)` starting at `time_start`, with
     `fade_in` from the start and `fade_out` ending at `time_end`.
-    All durations are integer milliseconds.
+    All durations are integer milliseconds, and `time_end - time_start == duration`.
+    `cue_out` and `fade_cross` are informational (display only) - they are already
+    applied to `time_start` / `duration`.
     """
 
     class OutputSerializer(serializers.Serializer):
@@ -181,11 +183,14 @@ class ScheduleV2View(
                 "duration": DurationInMillisecondsSerializer(),
                 "fade_in": serializers.IntegerField(),
                 "fade_out": serializers.IntegerField(),
+                "cue_out": serializers.IntegerField(),
+                "fade_cross": serializers.IntegerField(),
                 "media": inline_serializer(
                     read_only=True,
                     fields={
                         "uid": serializers.CharField(),
                         "name": serializers.CharField(),
+                        "duration": DurationInMillisecondsSerializer(),
                     },
                 ),
                 "master": inline_serializer(
@@ -197,6 +202,7 @@ class ScheduleV2View(
                         "path": serializers.CharField(),
                         "size": serializers.IntegerField(),
                         "md5_hash": serializers.CharField(),
+                        "encoding": serializers.CharField(),
                     },
                 ),
                 "emission": inline_serializer(

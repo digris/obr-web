@@ -136,7 +136,13 @@ class Emission(TimestampedModelMixin, CTUIDModelMixin, models.Model):
                 # items are chained on their full play range. `fade_cross` is set on
                 # the incoming item: it starts `fade_cross` before the previous one ends.
                 # the first item has nothing to cross into, so its `fade_cross` is ignored.
-                duration = playlist_media.play_duration
+                # whole milliseconds, so that `time_end - time_start == duration`
+                # holds exactly in the (ms based) API output.
+                duration = timedelta(
+                    milliseconds=round(
+                        playlist_media.play_duration / timedelta(milliseconds=1),
+                    ),
+                )
                 overlap = timedelta(0)
                 if prev_duration is not None:
                     overlap = min(

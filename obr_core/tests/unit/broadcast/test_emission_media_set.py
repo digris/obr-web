@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from broadcast.models import Emission
-from catalog.models.media import Media
+from catalog.models.media import Master, Media
 from catalog.models.playlist import Playlist, PlaylistMedia
 from mixer.backend.django import mixer
 
@@ -83,6 +83,8 @@ class TestEmissionMediaSet:
 @pytest.mark.django_db
 def test_schedule_v2_view(client):
     emission = make_emission([(180, 0, 0, 0), (200, 0, 0, 5000)])
+    media = emission.playlist.playlist_media.get(position=1).media
+    mixer.blend(Master, media=media, encoding="mp3")
     response = client.get(
         "/api/v1/playout/schedule-v2/",
         {
@@ -93,6 +95,9 @@ def test_schedule_v2_view(client):
     assert response.status_code == 200
     items = response.json()["items"]
     assert [i["duration"] for i in items] == [180_000, 200_000]
+    assert items[1]["media"]["duration"] == 200_000
+    assert items[1]["master"]["encoding"] == "mp3"
+    assert items[1]["master"]["path"].endswith("/master.mp3")
     assert items[1]["key"] == f"{emission.uid}-{items[1]['key'].split('-')[1]}"
     assert set(items[1]) == {
         "key",
@@ -102,8 +107,24 @@ def test_schedule_v2_view(client):
         "duration",
         "fadeIn",
         "fadeOut",
+        "cueOut",
+        "fadeCross",
         "media",
         "master",
         "emission",
         "playlist",
     }
+
+
+@pytest.mark.django_db
+def test_with_overlaps_duration_is_whole_ms():
+    # sub-ms media duration: times and duration must stay consistent
+    emission = make_emission([(180.0004, 0, 0, 0), (200.0006, 0, 0, 5000)])
+    media_set = emission.get_media_set(
+        include_all=True,
+        for_playout=True,
+        with_overlaps=True,
+    )
+    for m in media_set:
+        assert m["duration"] % timedelta(milliseconds=1) == timedelta(0)
+        assert m["time_end"] - m["time_start"] == m["duration"]
